@@ -2,6 +2,8 @@ package com.noktah.island.service
 
 import android.accessibilityservice.AccessibilityService
 import android.app.Notification
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Build
@@ -15,8 +17,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.Toast
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -37,6 +41,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** Pengaturan perilaku & tampilan kaca real-time yang langsung mengontrol Dynamic Island asli */
+data class IslandRuntimePrefs(
+    val enableCall: Boolean = true,
+    val enableMessage: Boolean = true,
+    val enableOtp: Boolean = true,
+    val enableMedia: Boolean = true,
+    val enableSystem: Boolean = true,
+    val hideMessageContent: Boolean = false,
+    val autoHideSeconds: Int = 6,
+    val glassOpacity: Float = 0.86f,
+    val glowStrength: Float = 0.60f,
+    val styleIndex: Int = 0 // 0 = Liquid Glass, 1 = Ice Glow, 2 = Minimal
+)
+
 object IslandStateHolder {
     private val _activeEvent = MutableStateFlow<NoktahIslandEvent>(NoktahIslandEvent.Idle)
     val activeEvent: StateFlow<NoktahIslandEvent> = _activeEvent.asStateFlow()
@@ -44,12 +62,32 @@ object IslandStateHolder {
     private val _config = MutableStateFlow(IslandConfig())
     val config: StateFlow<IslandConfig> = _config.asStateFlow()
 
-    fun emit(event: NoktahIslandEvent) { _activeEvent.value = event }
+    private val _runtimePrefs = MutableStateFlow(IslandRuntimePrefs())
+    val runtimePrefs: StateFlow<IslandRuntimePrefs> = _runtimePrefs.asStateFlow()
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var autoHideRunnable: Runnable? = null
+
+    fun emit(event: NoktahIslandEvent, autoHide: Boolean = true) {
+        _activeEvent.value = event
+        autoHideRunnable?.let { mainHandler.removeCallbacks(it) }
+
+        if (autoHide && event !is NoktahIslandEvent.Idle && event !is NoktahIslandEvent.Call && event !is NoktahIslandEvent.Media) {
+            val delayMs = (_runtimePrefs.value.autoHideSeconds.coerceIn(2, 20)) * 1000L
+            val runnable = Runnable { _activeEvent.value = NoktahIslandEvent.Idle }
+            autoHideRunnable = runnable
+            mainHandler.postDelayed(runnable, delayMs)
+        }
+    }
+
     fun updateConfig(newConfig: IslandConfig) { _config.value = newConfig }
-    fun clear() { _activeEvent.value = NoktahIslandEvent.Idle }
+    fun updateRuntimePrefs(prefs: IslandRuntimePrefs) { _runtimePrefs.value = prefs }
+    fun clear() {
+        autoHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        _activeEvent.value = NoktahIslandEvent.Idle
+    }
 }
 
-/** Menjamin hanya ada 1 pill Noktah di layar (mencegah bug 2 pill bertumpuk) */
 private object OverlaySingleton {
     var activeView: View? = null
 }
@@ -98,10 +136,7 @@ class IslandOverlayController(
                 overlayView?.visibility = View.VISIBLE
                 return@post
             }
-            // Cegah 2 pill muncul bersamaan
-            if (OverlaySingleton.activeView != null) {
-                return@post
-            }
+            if (OverlaySingleton.activeView != null) return@post
             if (!useAccessibilityOverlay && !Settings.canDrawOverlays(context)) return@post
 
             val owner = OverlayLifecycleOwner().also { it.onCreate() }
@@ -177,9 +212,7 @@ class IslandOverlayController(
     fun hide() {
         mainHandler.post {
             overlayView?.let { v ->
-                if (OverlaySingleton.activeView === v) {
-                    OverlaySingleton.activeView = null
-                }
+                if (OverlaySingleton.activeView === v) OverlaySingleton.activeView = null
                 runCatching { wm.removeView(v) }
             }
             overlayView = null
@@ -191,6 +224,8 @@ class IslandOverlayController(
 
 class IslandNotificationService : NotificationListenerService() {
     private var overlayController: IslandOverlayController? = null
+    private val otpRegex = Regex("""\b\d{4,8}\b""")
+    private val otpKeywords = listOf("otp", "kode", "code", "verifikasi", "verification", "pin", "sandi")
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -200,32 +235,93 @@ class IslandNotificationService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
-        val extras = sbn.notification.extras
+
+        val prefs = IslandStateHolder.runtimePrefs.value
+        val notification = sbn.notification
+        val extras = notification.extras
         val title = extras.getString(Notification.EXTRA_TITLE).orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        val category = sbn.notification.category
+        val category = notification.category
 
+        // 1. Panggilan masuk asli
         if (category == Notification.CATEGORY_CALL && title.isNotBlank()) {
-            IslandStateHolder.emit(NoktahIslandEvent.Call(caller = title, durationLabel = "Berdering"))
+            if (!prefs.enableCall) return
+            IslandStateHolder.emit(
+                NoktahIslandEvent.Call(
+                    caller = title,
+                    durationLabel = "Berdering",
+                    onAnswer = { runCatching { notification.contentIntent?.send() } }
+                ),
+                autoHide = false
+            )
             overlayController?.show()
             return
         }
 
-        if (title.isNotBlank() || text.isNotBlank()) {
+        // 2. Musik / Media asli (Spotify, YouTube Music, dll.)
+        if (category == Notification.CATEGORY_TRANSPORT || extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) {
+            if (!prefs.enableMedia) return
+            val artist = text.ifBlank { "Pemutar Media" }
+            IslandStateHolder.emit(
+                NoktahIslandEvent.Media(
+                    title = title.ifBlank { "Sedang Diputar" },
+                    artist = artist,
+                    isPlaying = true,
+                    onTogglePlay = { runCatching { notification.contentIntent?.send() } }
+                ),
+                autoHide = false
+            )
+            overlayController?.show()
+            return
+        }
+
+        // 3. Deteksi OTP asli + sekali ketuk salin ke clipboard
+        val combinedLower = "$title $text".lowercase()
+        val hasOtpKeyword = otpKeywords.any { it in combinedLower }
+        val otpMatch = if (hasOtpKeyword) otpRegex.find(text)?.value else null
+        if (otpMatch != null && prefs.enableOtp) {
+            IslandStateHolder.emit(
+                NoktahIslandEvent.SystemStatus(
+                    label = "OTP • $otpMatch",
+                    detail = "Ketuk Island untuk salin kode",
+                    accent = Color(0xFF83E6FF)
+                ),
+                autoHide = true
+            )
+            copyOtpToClipboard(otpMatch)
+            overlayController?.show()
+            return
+        }
+
+        // 4. Pesan & notifikasi umum (hormati toggle sembunyikan isi pesan)
+        if ((title.isNotBlank() || text.isNotBlank()) && prefs.enableMessage) {
+            val safeBody = if (prefs.hideMessageContent) "Pesan baru masuk" else text
             IslandStateHolder.emit(
                 NoktahIslandEvent.Message(
                     sender = title.ifBlank { "Notifikasi" },
-                    text = text,
-                    onOpenApp = { runCatching { sbn.notification.contentIntent?.send() } }
-                )
+                    text = safeBody,
+                    onOpenApp = { runCatching { notification.contentIntent?.send() } }
+                ),
+                autoHide = true
             )
             overlayController?.show()
         }
     }
 
+    private fun copyOtpToClipboard(code: String) {
+        Handler(Looper.getMainLooper()).post {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("OTP Noktah", code))
+            Toast.makeText(this, "Kode OTP $code disalin", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
-        IslandStateHolder.clear()
+        val current = IslandStateHolder.activeEvent.value
+        if (current !is NoktahIslandEvent.Idle) {
+            IslandStateHolder.clear()
+        }
     }
 
     override fun onListenerDisconnected() {
