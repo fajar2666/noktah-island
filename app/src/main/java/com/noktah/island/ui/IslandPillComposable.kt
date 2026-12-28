@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.noktah.island.service.IslandStateHolder
 
 object NoktahColors {
     val PitchBlack = Color(0xFF000000)
@@ -66,16 +68,12 @@ object NoktahColors {
     val SubtleBorder = Color(0xFF26262A)
     val Gold = Color(0xFFD4AF37)
     val GoldSoft = Color(0x26D4AF37)
+    val IceBlue = Color(0xFF83E6FF)
+    val Lavender = Color(0xFFB8A8FF)
     val TextPrimary = Color(0xFFF5F5F7)
     val TextSecondary = Color(0xFFB4B4BC)
     val Danger = Color(0xFFEF4444)
     val Success = Color(0xFF22C55E)
-
-    // Nuansa Liquid Glass (transparan + kilau atas putih halus)
-    val GlassFillTop = Color(0xCC24242A)
-    val GlassFillBottom = Color(0xD6121216)
-    val GlassRimTop = Color(0x70FFFFFF)
-    val GlassRimBottom = Color(0x24FFFFFF)
 }
 
 sealed interface NoktahIslandEvent {
@@ -116,11 +114,9 @@ sealed interface NoktahIslandEvent {
     ) : NoktahIslandEvent
 }
 
-/** Mengambil huruf pertama secara aman tanpa memotong emoji (mencegah karakter ?) */
 private fun safeFirstLetter(raw: String): String? {
-    val clean = raw.trim()
-    val firstLetter = clean.firstOrNull { it.isLetterOrDigit() }
-    return firstLetter?.uppercaseChar()?.toString()
+    val first = raw.trim().firstOrNull { it.isLetterOrDigit() }
+    return first?.uppercaseChar()?.toString()
 }
 
 @Composable
@@ -133,6 +129,9 @@ fun IslandPill(
     startExpanded: Boolean = false,
     onToggleExpand: ((Boolean) -> Unit)? = null
 ) {
+    // Membaca gaya kaca, transparansi & glow langsung dari pengaturan aktif
+    val prefs by IslandStateHolder.runtimePrefs.collectAsState()
+
     var expanded by remember(event) {
         mutableStateOf(startExpanded && event !is NoktahIslandEvent.Idle)
     }
@@ -175,13 +174,47 @@ fun IslandPill(
         label = "glass_corner"
     )
 
+    val opacity = prefs.glassOpacity.coerceIn(0.45f, 1.0f)
+    val glow = prefs.glowStrength.coerceIn(0f, 1f)
+
+    val glassBackground = when (prefs.styleIndex) {
+        1 -> Brush.verticalGradient(
+            listOf(
+                Color(0xFF1A2542).copy(alpha = opacity),
+                Color(0xFF0A0F1F).copy(alpha = (opacity + 0.08f).coerceAtMost(1f))
+            )
+        )
+        2 -> Brush.verticalGradient(
+            listOf(Color.Black, Color.Black)
+        )
+        else -> Brush.verticalGradient(
+            listOf(
+                Color(0xFF262A36).copy(alpha = opacity),
+                Color(0xFF11131B).copy(alpha = (opacity + 0.08f).coerceAtMost(1f))
+            )
+        )
+    }
+
+    val borderWidth = if (prefs.styleIndex == 2) 0.7.dp else (0.8f + glow * 0.9f).dp
+    val glassBorder = when (prefs.styleIndex) {
+        1 -> Brush.verticalGradient(
+            listOf(
+                NoktahColors.IceBlue.copy(alpha = (0.3f + glow * 0.65f).coerceIn(0f, 1f)),
+                NoktahColors.Lavender.copy(alpha = (0.15f + glow * 0.45f).coerceIn(0f, 1f))
+            )
+        )
+        2 -> Brush.verticalGradient(
+            listOf(Color(0x33FFFFFF), Color(0x14FFFFFF))
+        )
+        else -> Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = (0.25f + glow * 0.50f).coerceIn(0f, 1f)),
+                Color.White.copy(alpha = (0.08f + glow * 0.20f).coerceIn(0f, 1f))
+            )
+        )
+    }
+
     val shape = RoundedCornerShape(cornerRadius)
-    val glassBackground = Brush.verticalGradient(
-        colors = listOf(NoktahColors.GlassFillTop, NoktahColors.GlassFillBottom)
-    )
-    val glassBorder = Brush.verticalGradient(
-        colors = listOf(NoktahColors.GlassRimTop, NoktahColors.GlassRimBottom)
-    )
 
     Box(
         modifier = modifier
@@ -189,7 +222,7 @@ fun IslandPill(
             .height(targetHeight)
             .clip(shape)
             .background(brush = glassBackground)
-            .border(width = 1.dp, brush = glassBorder, shape = shape)
+            .border(width = borderWidth, brush = glassBorder, shape = shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -254,13 +287,8 @@ private fun IdleGlassContent() {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.75f))
-        )
-        Text("09:41", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(NoktahColors.IceBlue))
+        Text("09:41", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -298,16 +326,9 @@ private fun CompactGlassContent(event: NoktahIslandEvent) {
                         }
                     }
                     Spacer(Modifier.width(7.dp))
-                    Text(
-                        text = event.sender,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Text(event.sender, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(NoktahColors.Gold))
+                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(NoktahColors.IceBlue))
             }
             is NoktahIslandEvent.Call -> {
                 Icon(Icons.Rounded.Call, contentDescription = null, tint = NoktahColors.Success, modifier = Modifier.size(15.dp))
@@ -315,7 +336,7 @@ private fun CompactGlassContent(event: NoktahIslandEvent) {
             }
             is NoktahIslandEvent.SystemStatus -> {
                 Icon(Icons.Rounded.Wifi, contentDescription = null, tint = event.accent, modifier = Modifier.size(15.dp))
-                Text(event.label, color = event.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(event.label, color = event.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             NoktahIslandEvent.Idle -> Unit
         }
@@ -326,23 +347,13 @@ private fun CompactGlassContent(event: NoktahIslandEvent) {
 private fun ExpandedGlassContent(event: NoktahIslandEvent) {
     when (event) {
         is NoktahIslandEvent.Media -> {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.SpaceBetween) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0x55FFFFFF), Color(0x22FFFFFF))
-                                )
-                            )
+                            .background(Brush.linearGradient(listOf(Color(0x5583E6FF), Color(0x33B8A8FF))))
                             .border(0.8.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -350,30 +361,10 @@ private fun ExpandedGlassContent(event: NoktahIslandEvent) {
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = event.title,
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = event.artist,
-                            color = Color.White.copy(alpha = 0.68f),
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(event.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(event.artist, color = Color.White.copy(alpha = 0.68f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (!event.lyricLine.isNullOrBlank()) {
-                            Text(
-                                text = event.lyricLine,
-                                color = Color.White.copy(alpha = 0.92f),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Text(event.lyricLine, color = NoktahColors.IceBlue, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Spacer(Modifier.width(8.dp))
@@ -382,60 +373,28 @@ private fun ExpandedGlassContent(event: NoktahIslandEvent) {
 
                 Spacer(Modifier.height(12.dp))
 
-                // Progress Bar bergaya Liquid Glass
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(event.elapsedLabel, color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.22f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(event.progress.coerceIn(0f, 1f))
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                        )
+                    Box(modifier = Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))) {
+                        Box(modifier = Modifier.fillMaxWidth(event.progress.coerceIn(0f, 1f)).height(4.dp).clip(CircleShape).background(Color.White))
                     }
                     Text(event.remainingLabel, color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
                 }
 
                 Spacer(Modifier.height(6.dp))
 
-                // Tombol kontrol media iOS style
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
                     Spacer(Modifier.width(24.dp))
                     IconButton(onClick = { event.onPrev?.invoke() }, modifier = Modifier.size(38.dp)) {
                         Icon(Icons.Rounded.FastRewind, contentDescription = "Sebelumnya", tint = Color.White, modifier = Modifier.size(28.dp))
                     }
                     IconButton(onClick = { event.onTogglePlay?.invoke() }, modifier = Modifier.size(42.dp)) {
-                        Icon(
-                            imageVector = if (event.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "Putar atau jeda",
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp)
-                        )
+                        Icon(if (event.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Putar atau jeda", tint = Color.White, modifier = Modifier.size(32.dp))
                     }
                     IconButton(onClick = { event.onNext?.invoke() }, modifier = Modifier.size(38.dp)) {
                         Icon(Icons.Rounded.FastForward, contentDescription = "Berikutnya", tint = Color.White, modifier = Modifier.size(28.dp))
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.ChatBubbleOutline,
-                        contentDescription = "Lirik",
-                        tint = Color.White.copy(alpha = 0.72f),
-                        modifier = Modifier.size(19.dp)
-                    )
+                    Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = "Lirik", tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(19.dp))
                 }
             }
         }
@@ -445,11 +404,7 @@ private fun ExpandedGlassContent(event: NoktahIslandEvent) {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.SpaceBetween) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                        modifier = Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         if (letter != null) {
@@ -460,21 +415,8 @@ private fun ExpandedGlassContent(event: NoktahIslandEvent) {
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = event.sender,
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = event.text,
-                            color = Color.White.copy(alpha = 0.76f),
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(event.sender, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(event.text, color = Color.White.copy(alpha = 0.76f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.width(6.dp))
                     Text(event.timeLabel, color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp)
@@ -488,13 +430,9 @@ private fun ExpandedGlassContent(event: NoktahIslandEvent) {
         }
 
         is NoktahIslandEvent.Call -> {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Panggilan Masuk", color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
+                    Text("Panggilan Masuk", color = NoktahColors.IceBlue, fontSize = 10.sp)
                     Text(event.caller, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(event.durationLabel, color = NoktahColors.Success, fontSize = 11.sp)
                 }
@@ -511,14 +449,15 @@ private fun ExpandedGlassContent(event: NoktahIslandEvent) {
 
         is NoktahIslandEvent.SystemStatus -> {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Rounded.Lock, contentDescription = null, tint = event.accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text(event.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(event.detail, color = Color.White.copy(alpha = 0.68f), fontSize = 11.sp, maxLines = 1)
+                        Text(event.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(event.detail, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                Spacer(Modifier.width(8.dp))
                 Text("Aktif", color = event.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
