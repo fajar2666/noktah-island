@@ -28,19 +28,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -68,36 +71,74 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+// Palet Resmi Noktah v2 — Liquid Glass Midnight Navy
+private object GlassPalette {
+    val NavyBgTop = Color(0xFF101933)
+    val NavyBgMid = Color(0xFF090D19)
+    val NavyBgBottom = Color(0xFF05070E)
+    val IceBlue = Color(0xFF83E6FF)
+    val Lavender = Color(0xFFB8A8FF)
+    val GlassTop = Color(0x88212C4A)
+    val GlassBottom = Color(0x66121728)
+    val GlassRimTop = Color(0x55FFFFFF)
+    val GlassRimBottom = Color(0x14FFFFFF)
+    val SoftText = Color(0xB3E8EEF9)
+    val MutedText = Color(0x80B7C3DB)
+}
+
 private enum class NoktahTab(val label: String, val icon: ImageVector) {
     BERANDA("Beranda", Icons.Rounded.Home),
+    SALAT("Salat", Icons.Rounded.Bedtime),
     TAMPILAN("Tampilan", Icons.Rounded.Palette),
-    PERILAKU("Perilaku", Icons.Rounded.Tune),
-    IZIN("Izin", Icons.Rounded.VerifiedUser)
+    AIR("Air", Icons.Rounded.WaterDrop),
+    LAINNYA("Lainnya", Icons.Rounded.MoreHoriz)
 }
 
 private enum class PreviewScenario(val label: String) {
-    PANGGILAN("Panggilan"),
-    PESAN("Pesan"),
-    OTP("Kode OTP"),
     MUSIK("Musik"),
+    PESAN("Pesan"),
+    PANGGILAN("Panggilan"),
+    SALAT("Salat"),
+    RAMADAN("Ramadan"),
+    AIR("Minum Air"),
+    OTP("OTP"),
     WIFI("Wi-Fi"),
-    KUNCI("Kunci"),
     IDLE("Idle")
 }
+
+private data class CitySchedule(
+    val name: String,
+    val tz: String,
+    val imsak: String,
+    val subuh: String,
+    val dzuhur: String,
+    val ashar: String,
+    val maghrib: String,
+    val isya: String
+)
+
+private val indonesianCities = listOf(
+    CitySchedule("Kolaka", "WITA", "04:28", "04:38", "12:04", "15:24", "18:10", "19:21"),
+    CitySchedule("Kendari", "WITA", "04:24", "04:34", "12:00", "15:20", "18:06", "19:17"),
+    CitySchedule("Makassar", "WITA", "04:36", "04:46", "12:12", "15:32", "18:18", "19:29"),
+    CitySchedule("Jakarta", "WIB", "04:30", "04:40", "11:58", "15:18", "18:02", "19:14"),
+    CitySchedule("Surabaya", "WIB", "04:08", "04:18", "11:36", "14:56", "17:40", "18:52"),
+    CitySchedule("Bandung", "WIB", "04:26", "04:36", "11:54", "15:14", "17:58", "19:10"),
+    CitySchedule("Yogyakarta", "WIB", "04:14", "04:24", "11:42", "15:02", "17:46", "18:58")
+)
 
 private data class PermissionStep(
     val title: String,
     val description: String,
     val isGranted: Boolean,
-    val isOptional: Boolean = false,
     val onOpenSetting: () -> Unit
 )
 
-/** Kartu Liquid Glass standar yang dipakai di seluruh layar Noktah */
 @Composable
-private fun GlassCard(
+private fun LiquidGlassCard(
     modifier: Modifier = Modifier,
     cornerRadius: Int = 24,
+    accentBorder: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius.dp)
@@ -106,14 +147,13 @@ private fun GlassCard(
             .fillMaxWidth()
             .clip(shape)
             .background(
-                Brush.verticalGradient(
-                    listOf(Color(0x99242833), Color(0x8814161D))
-                )
+                Brush.verticalGradient(listOf(GlassPalette.GlassTop, GlassPalette.GlassBottom))
             )
             .border(
                 width = 0.9.dp,
                 brush = Brush.verticalGradient(
-                    listOf(Color(0x52FFFFFF), Color(0x14FFFFFF))
+                    if (accentBorder) listOf(GlassPalette.IceBlue.copy(alpha = 0.65f), GlassPalette.Lavender.copy(alpha = 0.25f))
+                    else listOf(GlassPalette.GlassRimTop, GlassPalette.GlassRimBottom)
                 ),
                 shape = shape
             )
@@ -136,50 +176,75 @@ fun NoktahHomeScreen(
     val context = LocalContext.current
 
     var activeTab by remember { mutableStateOf(NoktahTab.BERANDA) }
-    var islandMasterEnabled by remember { mutableStateOf(true) }
+    var islandEnabled by remember { mutableStateOf(true) }
     var scenario by remember { mutableStateOf(PreviewScenario.MUSIK) }
 
-    // Kalibrasi
+    // Tampilan & Kalibrasi
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(6f) }
     var pillWidth by remember { mutableFloatStateOf(148f) }
     var pillHeight by remember { mutableFloatStateOf(36f) }
+    var opacityPercent by remember { mutableFloatStateOf(86f) }
+    var glowStrength by remember { mutableFloatStateOf(60f) }
+    var selectedStyle by remember { mutableIntStateOf(0) }
+    var showLyrics by remember { mutableStateOf(true) }
 
-    // Toggle fitur
+    // Modul Beranda
     var enableCall by remember { mutableStateOf(true) }
     var enableMessage by remember { mutableStateOf(true) }
     var enableOtp by remember { mutableStateOf(true) }
     var enableMedia by remember { mutableStateOf(true) }
-    var enableWifi by remember { mutableStateOf(true) }
     var enableBattery by remember { mutableStateOf(true) }
-    var enableLockAnim by remember { mutableStateOf(true) }
-    var showLyrics by remember { mutableStateOf(true) }
     var bankingPauseEnabled by remember { mutableStateOf(true) }
-    var hideContent by remember { mutableStateOf(false) }
-    var autoExpandSec by remember { mutableFloatStateOf(6f) }
-    var selectedStyle by remember { mutableIntStateOf(0) }
 
-    val previewEvent = remember(scenario, showLyrics) {
+    // Salat & Ramadan Mode (sesuai keputusan: otomatis tapi bisa dimatikan manual, semua waktu salat)
+    var selectedCityIdx by remember { mutableIntStateOf(0) }
+    val city = indonesianCities[selectedCityIdx]
+    var allPrayerReminder by remember { mutableStateOf(true) }
+    var ramadanAutoMode by remember { mutableStateOf(true) }
+    var ramadanManualEnabled by remember { mutableStateOf(true) }
+
+    // Minum Air (sesuai keputusan: sebelum & sesudah waktu puasa saat Ramadan)
+    var waterMl by remember { mutableIntStateOf(1000) }
+    val waterTargetMl = 2000
+    var waterIntervalHours by remember { mutableFloatStateOf(2f) }
+    var waterReminderActive by remember { mutableStateOf(true) }
+
+    val previewEvent = remember(scenario, showLyrics, city, waterMl) {
         when (scenario) {
-            PreviewScenario.PANGGILAN -> NoktahIslandEvent.Call("Ibu", "02:47")
-            PreviewScenario.PESAN -> NoktahIslandEvent.Message("Ria", "Aku tunggu di lobi ya, sudah sampai?")
-            PreviewScenario.OTP -> NoktahIslandEvent.SystemStatus("Kode OTP • Bank", "482913 — ketuk untuk salin", Color.White)
             PreviewScenario.MUSIK -> NoktahIslandEvent.Media(
-                title = "Biarkan Berlalu",
-                artist = "Hello",
-                lyricLine = if (showLyrics) "Wo-oh-oh-oh-oh" else null,
+                title = "Midnight City",
+                artist = "Music Player • Preview",
+                lyricLine = if (showLyrics) "Waiting in a car..." else null,
                 progress = 0.56f,
                 elapsedLabel = "2:42",
                 remainingLabel = "-2:02",
                 isPlaying = true
             )
-            PreviewScenario.WIFI -> NoktahIslandEvent.SystemStatus("Wi-Fi", "Tersambung ke jaringan", Color(0xFF93C5FD))
-            PreviewScenario.KUNCI -> NoktahIslandEvent.SystemStatus("Layar Terkunci", "Animasi gembok aktif", Color.White)
+            PreviewScenario.PESAN -> NoktahIslandEvent.Message("Ria", "Aku tunggu di lobi ya, sudah sampai?")
+            PreviewScenario.PANGGILAN -> NoktahIslandEvent.Call("Ibu", "02:47")
+            PreviewScenario.SALAT -> NoktahIslandEvent.SystemStatus(
+                "Maghrib • ${city.name}",
+                "${city.maghrib} ${city.tz} (01:25:40 lagi)",
+                GlassPalette.IceBlue
+            )
+            PreviewScenario.RAMADAN -> NoktahIslandEvent.SystemStatus(
+                "Menuju Berbuka",
+                "00:29:59 • Selamat Berbuka Puasa!",
+                GlassPalette.Lavender
+            )
+            PreviewScenario.AIR -> NoktahIslandEvent.SystemStatus(
+                "Waktunya minum air!",
+                "${waterMl / 250} / ${waterTargetMl / 250} gelas hari ini",
+                GlassPalette.IceBlue
+            )
+            PreviewScenario.OTP -> NoktahIslandEvent.SystemStatus("Kode OTP • Bank", "482913 — sekali ketuk salin", Color.White)
+            PreviewScenario.WIFI -> NoktahIslandEvent.SystemStatus("Wi-Fi", "Tersambung ke jaringan", GlassPalette.IceBlue)
             PreviewScenario.IDLE -> NoktahIslandEvent.Idle
         }
     }
 
-    val steps = remember(
+    val permissionSteps = remember(
         hasNotificationAccess,
         hasOverlayPermission,
         hasPostNotification,
@@ -187,52 +252,34 @@ fun NoktahHomeScreen(
         hasBatteryExemption
     ) {
         listOf(
-            PermissionStep(
-                "Akses Notifikasi",
-                "Membaca pesan, panggilan, OTP, dan musik. Hanya di RAM.",
-                hasNotificationAccess
-            ) { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-            PermissionStep(
-                "Tampil di Atas Aplikasi Lain",
-                "Menggambar pill Liquid Glass di sekitar lubang kamera.",
-                hasOverlayPermission
-            ) {
-                context.startActivity(
-                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                )
+            PermissionStep("Akses Notifikasi", "Membaca notifikasi yang diizinkan. 100% di RAM.", hasNotificationAccess) {
+                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             },
-            PermissionStep(
-                "Kirim Notifikasi",
-                "Menjaga layanan tetap aktif di Android 13+.",
-                hasPostNotification
-            ) { openAppDetails(context) },
-            PermissionStep(
-                "Baterai Tanpa Batasan",
-                "Mencegah sistem mematikan Noktah di Infinix, Tecno & Xiaomi.",
-                hasBatteryExemption,
-                isOptional = true
-            ) { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
-            PermissionStep(
-                "Aksesibilitas",
-                "Meletakkan pill tepat di atas status bar. Tidak membaca isi layar.",
-                hasAccessibilityEnabled,
-                isOptional = true
-            ) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            PermissionStep("Tampil di Atas Aplikasi Lain", "Memunculkan Island di atas aplikasi lain.", hasOverlayPermission) {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+            },
+            PermissionStep("Izin Notifikasi", "Menampilkan notifikasi layanan & pengingat.", hasPostNotification) {
+                openAppDetails(context)
+            },
+            PermissionStep("Baterai Tanpa Batasan", "Menjaga Island & jadwal salat tetap akurat.", hasBatteryExemption) {
+                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            },
+            PermissionStep("Aksesibilitas (Opsional)", "Meletakkan pill tepat di atas status bar. Tidak membaca layar.", hasAccessibilityEnabled) {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
         )
     }
-    val completedCount = steps.count { it.isGranted }
+    val completedCount = permissionSteps.count { it.isGranted }
 
-    // Latar belakang Liquid Glass gelap berkilau lembut
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF141926), Color(0xFF0A0C11), Color(0xFF06070A))
+                    listOf(GlassPalette.NavyBgTop, GlassPalette.NavyBgMid, GlassPalette.NavyBgBottom)
                 )
             )
     ) {
-        // Konten utama dengan ruang bawah untuk Floating Nav Bar
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -240,7 +287,7 @@ fun NoktahHomeScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Top Header
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -248,217 +295,322 @@ fun NoktahHomeScreen(
             ) {
                 Column {
                     Text(
-                        text = if (activeTab == NoktahTab.BERANDA) "Noktah" else activeTab.label,
+                        text = if (activeTab == NoktahTab.BERANDA) "NOKTAH" else activeTab.label,
                         color = Color.White,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.sp
                     )
                     Text(
-                        text = if (islandMasterEnabled) "Liquid Glass aktif" else "Pulau dijeda",
-                        color = Color.White.copy(alpha = 0.62f),
-                        fontSize = 12.sp
+                        text = when (activeTab) {
+                            NoktahTab.BERANDA -> "Your Screen. Your Island."
+                            NoktahTab.SALAT -> "Jadwal ${city.name} (${city.tz}) • Metode Kemenag"
+                            NoktahTab.TAMPILAN -> "Kustomisasi Liquid Glass"
+                            NoktahTab.AIR -> "Target harian ${waterTargetMl / 250} gelas (${waterTargetMl} ml)"
+                            NoktahTab.LAINNYA -> "Izin, Privasi & Informasi"
+                        },
+                        color = GlassPalette.IceBlue.copy(alpha = 0.85f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
-                if (activeTab == NoktahTab.BERANDA) {
-                    Switch(
-                        checked = islandMasterEnabled,
+                when (activeTab) {
+                    NoktahTab.BERANDA -> Switch(
+                        checked = islandEnabled,
                         onCheckedChange = {
-                            islandMasterEnabled = it
+                            islandEnabled = it
                             if (!it) onTestIsland(NoktahIslandEvent.Idle)
                         },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.Black,
-                            checkedTrackColor = Color.White,
-                            uncheckedThumbColor = Color.White.copy(alpha = 0.7f),
-                            uncheckedTrackColor = Color(0x55333A4A)
+                            checkedThumbColor = GlassPalette.NavyBgMid,
+                            checkedTrackColor = GlassPalette.IceBlue,
+                            uncheckedThumbColor = Color.White,
+                            uncheckedTrackColor = Color(0x44324163)
                         )
                     )
-                } else if (activeTab == NoktahTab.IZIN) {
-                    Box(
+                    NoktahTab.LAINNYA -> Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color(0x33FFFFFF))
-                            .border(0.8.dp, Color(0x66FFFFFF), CircleShape)
+                            .background(GlassPalette.IceBlue.copy(alpha = 0.16f))
+                            .border(0.8.dp, GlassPalette.IceBlue.copy(alpha = 0.5f), CircleShape)
                             .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
-                        Text("$completedCount/${steps.size}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("$completedCount/${permissionSteps.size}", color = GlassPalette.IceBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
+                    else -> Unit
                 }
             }
 
-            // Kartu Preview HP di Beranda & Tampilan
-            if (activeTab == NoktahTab.BERANDA || activeTab == NoktahTab.TAMPILAN) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF1F2A44), Color(0xFF151924), Color(0xFF282032))
-                            )
-                        )
-                        .border(
-                            1.dp,
-                            Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x18FFFFFF))),
-                            RoundedCornerShape(28.dp)
-                        )
-                        .padding(horizontal = 14.dp, vertical = 14.dp)
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            // Tab Contents
+            when (activeTab) {
+                NoktahTab.BERANDA -> {
+                    // Live Preview Box
+                    LiquidGlassCard(accentBorder = true) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("09:41", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black)
+                            Text(
+                                text = if (islandEnabled) "ISLAND ACTIVE" else "PAUSED",
+                                color = if (islandEnabled) GlassPalette.IceBlue else GlassPalette.MutedText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
                             )
                             Text("5G 89%", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp)
                         }
-
                         Spacer(Modifier.height(10.dp))
-
-                        IslandPill(
-                            event = if (islandMasterEnabled) previewEvent else NoktahIslandEvent.Idle,
-                            compactWidthDp = pillWidth.dp,
-                            compactHeightDp = pillHeight.dp,
-                            expandedWidthDp = 310.dp
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = if (islandMasterEnabled) "Ketuk pulau di atas untuk membuka" else "Aktifkan sakelar di kanan atas",
-                            color = Color.White.copy(alpha = 0.58f),
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-
-                // Chip skenario geser horizontal
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    PreviewScenario.entries.forEach { item ->
-                        val active = scenario == item
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (active) Color.White else Color(0x66222631))
-                                .border(0.8.dp, if (active) Color.White else Color(0x33FFFFFF), CircleShape)
-                                .clickable { scenario = item }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = item.label,
-                                color = if (active) Color.Black else Color.White.copy(alpha = 0.86f),
-                                fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            IslandPill(
+                                event = if (islandEnabled) previewEvent else NoktahIslandEvent.Idle,
+                                compactWidthDp = pillWidth.dp,
+                                compactHeightDp = pillHeight.dp,
+                                expandedWidthDp = 308.dp
                             )
                         }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Ketuk Island di atas untuk simulasi buka/tutup",
+                            color = GlassPalette.MutedText,
+                            fontSize = 11.sp,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
                     }
-                }
 
-                // Tombol Coba di Pulau + Tutup
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                    // Chip skenario
                     Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .clickable {
-                                islandMasterEnabled = true
-                                onTestIsland(previewEvent)
-                            },
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Coba di pulau", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x66242834))
-                            .border(0.8.dp, Color(0x44FFFFFF), CircleShape)
-                            .clickable { onTestIsland(NoktahIslandEvent.Idle) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = Color.White, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-
-            // ISI TAB
-            when (activeTab) {
-                NoktahTab.BERANDA -> {
-                    SectionLabel("Yang masuk pulau")
-                    GlassCard {
-                        GlassToggleRow(Icons.Rounded.Call, "Panggilan", "Durasi berjalan, tombol angkat & tolak", enableCall) { enableCall = it }
-                        GlassDivider()
-                        GlassToggleRow(Icons.Rounded.ChatBubbleOutline, "Pesan", "Nama, foto, dan isi pesan", enableMessage) { enableMessage = it }
-                        GlassDivider()
-                        GlassToggleRow(Icons.Rounded.Key, "Kode OTP", "Tampil besar, sekali ketuk tersalin", enableOtp) { enableOtp = it }
-                        GlassDivider()
-                        GlassToggleRow(Icons.Rounded.MusicNote, "Musik & Lirik", "Sampul album, waveform, dan lirik lokal", enableMedia) { enableMedia = it }
-                    }
-
-                    SectionLabel("Kejadian sistem")
-                    GlassCard {
-                        GlassToggleRow(Icons.Rounded.Wifi, "Wi-Fi & Bluetooth", "Muncul singkat saat tersambung", enableWifi) { enableWifi = it }
-                        GlassDivider()
-                        GlassToggleRow(Icons.Rounded.BatterySaver, "Mengisi Daya", "Persentase baterai & pengingat lemah", enableBattery) { enableBattery = it }
-                        GlassDivider()
-                        GlassToggleRow(Icons.Rounded.Lock, "Gembok Layar Kunci", "Animasi gembok saat HP dibuka", enableLockAnim) { enableLockAnim = it }
-                    }
-                }
-
-                NoktahTab.TAMPILAN -> {
-                    SectionLabel("Gaya pulau")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf("Liquid Glass", "Gelap AMOLED", "Minimal").forEachIndexed { idx, name ->
-                            val selected = selectedStyle == idx
+                        PreviewScenario.entries.forEach { item ->
+                            val active = scenario == item
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) Color.White else Color(0x66222631))
-                                    .border(0.8.dp, if (selected) Color.White else Color(0x33FFFFFF), RoundedCornerShape(14.dp))
-                                    .clickable { selectedStyle = idx }
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
+                                    .clip(CircleShape)
+                                    .background(if (active) GlassPalette.IceBlue else Color(0x551F2A44))
+                                    .border(
+                                        0.8.dp,
+                                        if (active) GlassPalette.IceBlue else Color(0x33FFFFFF),
+                                        CircleShape
+                                    )
+                                    .clickable { scenario = item }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
                             ) {
                                 Text(
-                                    name,
-                                    color = if (selected) Color.Black else Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    item.label,
+                                    color = if (active) GlassPalette.NavyBgMid else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                 )
                             }
                         }
                     }
 
-                    SectionLabel("Kalibrasi lubang kamera")
-                    GlassCard {
+                    // Action Row
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.horizontalGradient(listOf(GlassPalette.IceBlue, GlassPalette.Lavender))
+                                )
+                                .clickable {
+                                    islandEnabled = true
+                                    onTestIsland(previewEvent)
+                                },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = GlassPalette.NavyBgMid, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Coba di Island", color = GlassPalette.NavyBgMid, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x551F2A44))
+                                .border(0.8.dp, Color(0x44FFFFFF), CircleShape)
+                                .clickable { onTestIsland(NoktahIslandEvent.Idle) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    SectionHeading("Modul Utama")
+                    LiquidGlassCard {
+                        GlassToggle(Icons.Rounded.Call, "Panggilan Masuk", "Durasi berjalan & tombol angkat/tolak", enableCall) { enableCall = it }
+                        ThinGlassDivider()
+                        GlassToggle(Icons.Rounded.ChatBubbleOutline, "Notifikasi & Pesan", "Balas cepat chat dari Island", enableMessage) { enableMessage = it }
+                        ThinGlassDivider()
+                        GlassToggle(Icons.Rounded.MusicNote, "Pemutar Musik", "Sampul album, waveform & lirik lokal", enableMedia) { enableMedia = it }
+                        ThinGlassDivider()
+                        GlassToggle(Icons.Rounded.Key, "Kode OTP", "Tampil jelas & diproses lokal di RAM", enableOtp) { enableOtp = it }
+                        ThinGlassDivider()
+                        GlassToggle(Icons.Rounded.BatterySaver, "Baterai & Wi-Fi", "Status cas, baterai lemah & koneksi", enableBattery) { enableBattery = it }
+                    }
+                }
+
+                NoktahTab.SALAT -> {
+                    // Countdown Next Prayer
+                    LiquidGlassCard(accentBorder = true) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Waktu Salat Berikutnya", color = GlassPalette.IceBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Aktif", color = NoktahColors.Success, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("Maghrib • ${city.maghrib} ${city.tz}", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("01:25:40 menuju waktu salat", color = GlassPalette.Lavender, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(GlassPalette.IceBlue.copy(alpha = 0.18f))
+                                .border(0.8.dp, GlassPalette.IceBlue.copy(alpha = 0.45f), CircleShape)
+                                .clickable {
+                                    onTestIsland(
+                                        NoktahIslandEvent.SystemStatus(
+                                            "Maghrib • ${city.name}",
+                                            "${city.maghrib} ${city.tz} (01:25:40)",
+                                            GlassPalette.IceBlue
+                                        )
+                                    )
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = GlassPalette.IceBlue, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Simulasi di Island", color = GlassPalette.IceBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    // Pilih Kota
+                    SectionHeading("Kota Tempat Tinggal")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        indonesianCities.forEachIndexed { idx, item ->
+                            val selected = selectedCityIdx == idx
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (selected) GlassPalette.IceBlue else Color(0x551F2A44))
+                                    .border(0.8.dp, if (selected) GlassPalette.IceBlue else Color(0x33FFFFFF), CircleShape)
+                                    .clickable { selectedCityIdx = idx }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.LocationOn,
+                                    contentDescription = null,
+                                    tint = if (selected) GlassPalette.NavyBgMid else GlassPalette.IceBlue,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(item.name, color = if (selected) GlassPalette.NavyBgMid else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    // Jadwal 5 waktu + Imsak
+                    LiquidGlassCard {
+                        PrayerRow("Imsak", city.imsak, city.tz, GlassPalette.Lavender)
+                        ThinGlassDivider()
+                        PrayerRow("Subuh", city.subuh, city.tz)
+                        ThinGlassDivider()
+                        PrayerRow("Dzuhur", city.dzuhur, city.tz)
+                        ThinGlassDivider()
+                        PrayerRow("Ashar", city.ashar, city.tz)
+                        ThinGlassDivider()
+                        PrayerRow("Maghrib", city.maghrib, city.tz, GlassPalette.IceBlue)
+                        ThinGlassDivider()
+                        PrayerRow("Isya", city.isya, city.tz)
+                    }
+
+                    // Pengaturan Salat & Ramadan Mode
+                    SectionHeading("Ramadan Mode & Pengingat")
+                    LiquidGlassCard {
+                        GlassToggle(
+                            Icons.Rounded.Bedtime,
+                            "Pengingat Semua Waktu Salat",
+                            "Muncul di Island pada Subuh, Dzuhur, Ashar, Maghrib & Isya.",
+                            allPrayerReminder
+                        ) { allPrayerReminder = it }
+                        ThinGlassDivider()
+                        GlassToggle(
+                            Icons.Rounded.Bedtime,
+                            "Ramadan Mode Otomatis",
+                            "Otomatis aktif saat Ramadan (bisa dimatikan manual).",
+                            ramadanAutoMode
+                        ) { ramadanAutoMode = it }
+                        if (ramadanAutoMode) {
+                            ThinGlassDivider()
+                            GlassToggle(
+                                Icons.Rounded.CheckCircle,
+                                "Status Ramadan Mode",
+                                "Countdown berbuka 30 menit + sapaan Maghrib.",
+                                ramadanManualEnabled
+                            ) { ramadanManualEnabled = it }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(GlassPalette.Lavender.copy(alpha = 0.16f))
+                                .border(0.8.dp, GlassPalette.Lavender.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onTestIsland(
+                                        NoktahIslandEvent.SystemStatus(
+                                            "Selamat Berbuka Puasa!",
+                                            "Alhamdulillah, waktu Maghrib telah tiba.",
+                                            GlassPalette.Lavender
+                                        )
+                                    )
+                                }
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Coba Sapaan Berbuka di Island", color = GlassPalette.Lavender, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                NoktahTab.TAMPILAN -> {
+                    SectionHeading("Gaya Island")
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Liquid Glass", "Ice Glow", "Minimal").forEachIndexed { idx, label ->
+                            val selected = selectedStyle == idx
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) GlassPalette.IceBlue else Color(0x551F2A44))
+                                    .border(0.8.dp, if (selected) GlassPalette.IceBlue else Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                                    .clickable { selectedStyle = idx }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(label, color = if (selected) GlassPalette.NavyBgMid else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    SectionHeading("Ukuran & Posisi")
+                    LiquidGlassCard {
                         GlassSlider("Posisi Horizontal (X)", offsetX, -60f..60f, "${offsetX.toInt()} dp") {
                             offsetX = it
                             onConfigChanged(offsetX.toInt(), offsetY.toInt(), pillWidth.toInt(), pillHeight.toInt())
@@ -467,140 +619,198 @@ fun NoktahHomeScreen(
                             offsetY = it
                             onConfigChanged(offsetX.toInt(), offsetY.toInt(), pillWidth.toInt(), pillHeight.toInt())
                         }
-                        GlassSlider("Lebar Pill", pillWidth, 96f..190f, "${pillWidth.toInt()} dp") {
+                        GlassSlider("Lebar Island", pillWidth, 96f..190f, "${pillWidth.toInt()} dp") {
                             pillWidth = it
                             onConfigChanged(offsetX.toInt(), offsetY.toInt(), pillWidth.toInt(), pillHeight.toInt())
                         }
-                        GlassSlider("Tinggi Pill", pillHeight, 26f..48f, "${pillHeight.toInt()} dp") {
+                        GlassSlider("Tinggi Island", pillHeight, 26f..48f, "${pillHeight.toInt()} dp") {
                             pillHeight = it
                             onConfigChanged(offsetX.toInt(), offsetY.toInt(), pillWidth.toInt(), pillHeight.toInt())
                         }
                     }
 
-                    SectionLabel("Pulau musik")
-                    GlassCard {
-                        GlassToggleRow(Icons.Rounded.MusicNote, "Tampilkan lirik", "Mengambil metadata dari pemutar lokal", showLyrics) { showLyrics = it }
+                    SectionHeading("Efek Kaca & Musik")
+                    LiquidGlassCard {
+                        GlassSlider("Transparansi Kaca", opacityPercent, 45f..100f, "${opacityPercent.toInt()}%") { opacityPercent = it }
+                        GlassSlider("Intensitas Glow", glowStrength, 0f..100f, "${glowStrength.toInt()}%") { glowStrength = it }
+                        ThinGlassDivider()
+                        GlassToggle(Icons.Rounded.MusicNote, "Tampilkan Lirik Lagu", "Metadata dari pemutar lokal (tanpa internet)", showLyrics) { showLyrics = it }
                     }
                 }
 
-                NoktahTab.PERILAKU -> {
-                    SectionLabel("Durasi & tampilan")
-                    GlassCard {
-                        GlassSlider("Lama terbuka otomatis", autoExpandSec, 2f..15f, "${autoExpandSec.toInt()} detik") { autoExpandSec = it }
-                    }
+                NoktahTab.AIR -> {
+                    val glasses = waterMl / 250
+                    val maxGlasses = waterTargetMl / 250
+                    val progress = (waterMl.toFloat() / waterTargetMl.toFloat()).coerceIn(0f, 1f)
 
-                    SectionLabel("Keamanan m-Banking")
-                    GlassCard {
-                        GlassToggleRow(
-                            Icons.Rounded.Security,
-                            "Jeda otomatis m-Banking",
-                            "Sembunyikan pill saat membuka BRImo, BCA, Livin', atau wondr.",
-                            bankingPauseEnabled
-                        ) {
-                            bankingPauseEnabled = it
-                            onToggleBankingPause(it)
+                    LiquidGlassCard(accentBorder = true) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Pengingat Minum Air", color = GlassPalette.IceBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = "Reset",
+                                tint = GlassPalette.MutedText,
+                                modifier = Modifier.size(18.dp).clickable { waterMl = 0 }
+                            )
                         }
-                    }
-
-                    SectionLabel("Privasi")
-                    GlassCard {
-                        GlassToggleRow(
-                            Icons.Rounded.Lock,
-                            "Sembunyikan isi pesan",
-                            "Hanya tampilkan nama pengirim di layar.",
-                            hideContent
-                        ) { hideContent = it }
-                    }
-                }
-
-                NoktahTab.IZIN -> {
-                    GlassCard {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Status Izin", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text("$completedCount dari ${steps.size} siap", color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp)
-                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("$glasses / $maxGlasses Gelas", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("$waterMl ml dari target $waterTargetMl ml", color = GlassPalette.SoftText, fontSize = 12.sp)
                         Spacer(Modifier.height(10.dp))
                         LinearProgressIndicator(
-                            progress = { completedCount.toFloat() / steps.size.toFloat() },
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                            color = GlassPalette.IceBlue,
+                            trackColor = Color(0x33FFFFFF)
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(150, 250, 350).forEach { ml ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(GlassPalette.IceBlue.copy(alpha = 0.16f))
+                                        .border(0.8.dp, GlassPalette.IceBlue.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                        .clickable { waterMl = (waterMl + ml).coerceAtMost(4000) }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("+$ml ml", color = GlassPalette.IceBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    LiquidGlassCard {
+                        GlassToggle(
+                            Icons.Rounded.WaterDrop,
+                            "Pengingat Air Aktif",
+                            "Saat Ramadan: otomatis aktif sebelum & sesudah waktu puasa.",
+                            waterReminderActive
+                        ) { waterReminderActive = it }
+                        ThinGlassDivider()
+                        GlassSlider("Interval Pengingat", waterIntervalHours, 1f..4f, "Setiap ${waterIntervalHours.toInt()} jam") { waterIntervalHours = it }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(GlassPalette.IceBlue)
+                                .clickable {
+                                    onTestIsland(
+                                        NoktahIslandEvent.SystemStatus(
+                                            "Waktunya minum air!",
+                                            "$glasses / $maxGlasses gelas hari ini",
+                                            GlassPalette.IceBlue
+                                        )
+                                    )
+                                }
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Coba Pengingat Minum di Island", color = GlassPalette.NavyBgMid, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                NoktahTab.LAINNYA -> {
+                    LiquidGlassCard(accentBorder = true) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Pusat Izin", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text("$completedCount/${permissionSteps.size} aktif", color = GlassPalette.IceBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { completedCount.toFloat() / permissionSteps.size.toFloat() },
                             modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                            color = Color.White,
+                            color = GlassPalette.IceBlue,
                             trackColor = Color(0x33FFFFFF)
                         )
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationAccess) {
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(8.dp))
                             Text(
                                 "Android 13+: Jika izin terkunci, buka Setelan Aplikasi → titik tiga (⋮) → Izinkan setelan terbatas.",
-                                color = Color(0xFFE8C964),
-                                fontSize = 11.sp,
-                                lineHeight = 16.sp
+                                color = GlassPalette.Lavender,
+                                fontSize = 11.sp
                             )
                         }
                     }
 
-                    steps.forEach { step ->
-                        GlassCard(cornerRadius = 20) {
+                    permissionSteps.forEach { step ->
+                        LiquidGlassCard(cornerRadius = 18) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(onClick = step.onOpenSetting),
+                                modifier = Modifier.fillMaxWidth().clickable(onClick = step.onOpenSetting),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(step.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(step.description, color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
+                                    Text(step.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(step.description, color = GlassPalette.MutedText, fontSize = 11.sp)
                                 }
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(8.dp))
                                 if (step.isGranted) {
                                     Icon(Icons.Rounded.CheckCircle, contentDescription = "Aktif", tint = NoktahColors.Success, modifier = Modifier.size(22.dp))
                                 } else {
                                     Box(
                                         modifier = Modifier
                                             .clip(CircleShape)
-                                            .background(Color.White)
+                                            .background(GlassPalette.IceBlue)
                                             .padding(horizontal = 12.dp, vertical = 6.dp)
                                     ) {
-                                        Text("Buka", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("Buka", color = GlassPalette.NavyBgMid, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
                         }
                     }
 
-                    GlassCard(cornerRadius = 20) {
+                    SectionHeading("Keamanan & Privasi")
+                    LiquidGlassCard {
+                        GlassToggle(
+                            Icons.Rounded.Security,
+                            "Jeda Otomatis m-Banking",
+                            "Sembunyikan Island di BRImo, BCA, Livin', wondr & Jago.",
+                            bankingPauseEnabled
+                        ) {
+                            bankingPauseEnabled = it
+                            onToggleBankingPause(it)
+                        }
+                        ThinGlassDivider()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                                .clickable { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = GlassPalette.IceBlue, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Jeda Aksesibilitas untuk m-banking", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Buka Pintasan Jeda Aksesibilitas", color = GlassPalette.IceBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
+                    }
+
+                    LiquidGlassCard(cornerRadius = 18) {
+                        Text("Noktah v0.2.0 • Liquid Glass", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Your Screen. Your Island. Semua notifikasi & OTP hanya diproses di RAM, tidak disimpan dan tidak dikirim ke server.", color = GlassPalette.MutedText, fontSize = 11.sp, lineHeight = 16.sp)
                     }
                 }
             }
         }
 
-        // Floating Liquid Glass Bottom Navigation Bar (4 Tab)
+        // Floating Liquid Glass Bottom Nav Bar (5 Tab)
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .padding(horizontal = 12.dp, vertical = 14.dp)
                 .fillMaxWidth()
                 .height(64.dp)
                 .clip(RoundedCornerShape(32.dp))
-                .background(
-                    Brush.verticalGradient(listOf(Color(0xCC252936), Color(0xCC13151C)))
-                )
-                .border(
-                    1.dp,
-                    Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x1CFFFFFF))),
-                    RoundedCornerShape(32.dp)
-                )
-                .padding(horizontal = 8.dp),
+                .background(Brush.verticalGradient(listOf(Color(0xD81D2742), Color(0xD80E1424))))
+                .border(1.dp, Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x18FFFFFF))), RoundedCornerShape(32.dp))
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
@@ -611,7 +821,7 @@ fun NoktahHomeScreen(
                         .weight(1f)
                         .height(48.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .background(if (active) Color(0x30FFFFFF) else Color.Transparent)
+                        .background(if (active) GlassPalette.IceBlue.copy(alpha = 0.20f) else Color.Transparent)
                         .clickable { activeTab = tab },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
@@ -619,14 +829,16 @@ fun NoktahHomeScreen(
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
-                        tint = if (active) Color.White else Color.White.copy(alpha = 0.55f),
+                        tint = if (active) GlassPalette.IceBlue else Color.White.copy(alpha = 0.55f),
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = tab.label,
-                        color = if (active) Color.White else Color.White.copy(alpha = 0.55f),
+                        color = if (active) GlassPalette.IceBlue else Color.White.copy(alpha = 0.55f),
                         fontSize = 10.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -635,10 +847,10 @@ fun NoktahHomeScreen(
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+private fun SectionHeading(text: String) {
     Text(
         text = text,
-        color = Color.White.copy(alpha = 0.65f),
+        color = GlassPalette.SoftText,
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 4.dp, top = 2.dp)
@@ -646,7 +858,7 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun GlassDivider() {
+private fun ThinGlassDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -657,7 +869,19 @@ private fun GlassDivider() {
 }
 
 @Composable
-private fun GlassToggleRow(
+private fun PrayerRow(name: String, time: String, tz: String, accent: Color = Color.White) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text("$time $tz", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun GlassToggle(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -674,15 +898,15 @@ private fun GlassToggleRow(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.10f)),
+                    .background(GlassPalette.IceBlue.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = null, tint = GlassPalette.IceBlue, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp, lineHeight = 14.sp)
+                Text(subtitle, color = GlassPalette.MutedText, fontSize = 11.sp, lineHeight = 14.sp)
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -690,10 +914,10 @@ private fun GlassToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.Black,
-                checkedTrackColor = Color.White,
+                checkedThumbColor = GlassPalette.NavyBgMid,
+                checkedTrackColor = GlassPalette.IceBlue,
                 uncheckedThumbColor = Color.White.copy(alpha = 0.7f),
-                uncheckedTrackColor = Color(0x55333A4A)
+                uncheckedTrackColor = Color(0x44324163)
             )
         )
     }
@@ -709,17 +933,17 @@ private fun GlassSlider(
 ) {
     Column(modifier = Modifier.padding(vertical = 2.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
-            Text(readout, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = GlassPalette.SoftText, fontSize = 12.sp)
+            Text(readout, color = GlassPalette.IceBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Slider(
             value = value,
             onValueChange = onValueChange,
             valueRange = range,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                thumbColor = GlassPalette.IceBlue,
+                activeTrackColor = GlassPalette.IceBlue,
+                inactiveTrackColor = Color(0x33FFFFFF)
             )
         )
     }
