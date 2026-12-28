@@ -37,9 +37,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * Penyimpanan event 100% di RAM (tidak pernah ditulis ke disk atau dikirim ke internet).
- */
 object IslandStateHolder {
     private val _activeEvent = MutableStateFlow<NoktahIslandEvent>(NoktahIslandEvent.Idle)
     val activeEvent: StateFlow<NoktahIslandEvent> = _activeEvent.asStateFlow()
@@ -47,22 +44,16 @@ object IslandStateHolder {
     private val _config = MutableStateFlow(IslandConfig())
     val config: StateFlow<IslandConfig> = _config.asStateFlow()
 
-    fun emit(event: NoktahIslandEvent) {
-        _activeEvent.value = event
-    }
-
-    fun updateConfig(newConfig: IslandConfig) {
-        _config.value = newConfig
-    }
-
-    fun clear() {
-        _activeEvent.value = NoktahIslandEvent.Idle
-    }
+    fun emit(event: NoktahIslandEvent) { _activeEvent.value = event }
+    fun updateConfig(newConfig: IslandConfig) { _config.value = newConfig }
+    fun clear() { _activeEvent.value = NoktahIslandEvent.Idle }
 }
 
-/**
- * Lifecycle owner ringan agar Jetpack Compose bisa dirender di atas WindowManager.
- */
+/** Menjamin hanya ada 1 pill Noktah di layar (mencegah bug 2 pill bertumpuk) */
+private object OverlaySingleton {
+    var activeView: View? = null
+}
+
 private class OverlayLifecycleOwner : LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val store = ViewModelStore()
@@ -83,9 +74,6 @@ private class OverlayLifecycleOwner : LifecycleOwner, ViewModelStoreOwner, Saved
     }
 }
 
-/**
- * Penggambar overlay pill hitam-emas langsung di sekitar lubang kamera (punch-hole).
- */
 class IslandOverlayController(
     private val context: Context,
     private val useAccessibilityOverlay: Boolean
@@ -108,6 +96,10 @@ class IslandOverlayController(
             if (overlayView != null) {
                 updatePosition(IslandStateHolder.config.value)
                 overlayView?.visibility = View.VISIBLE
+                return@post
+            }
+            // Cegah 2 pill muncul bersamaan
+            if (OverlaySingleton.activeView != null) {
                 return@post
             }
             if (!useAccessibilityOverlay && !Settings.canDrawOverlays(context)) return@post
@@ -151,7 +143,7 @@ class IslandOverlayController(
                         event = event,
                         compactWidthDp = currentCfg.widthDp.dp,
                         compactHeightDp = currentCfg.heightDp.dp,
-                        expandedWidthDp = 330.dp,
+                        expandedWidthDp = 344.dp,
                         startExpanded = event !is NoktahIslandEvent.Idle
                     )
                 }
@@ -161,6 +153,7 @@ class IslandOverlayController(
                 wm.addView(view, lp)
                 overlayView = view
                 params = lp
+                OverlaySingleton.activeView = view
             }
         }
     }
@@ -183,7 +176,12 @@ class IslandOverlayController(
 
     fun hide() {
         mainHandler.post {
-            overlayView?.let { runCatching { wm.removeView(it) } }
+            overlayView?.let { v ->
+                if (OverlaySingleton.activeView === v) {
+                    OverlaySingleton.activeView = null
+                }
+                runCatching { wm.removeView(v) }
+            }
             overlayView = null
             lifecycleOwner?.onDestroy()
             lifecycleOwner = null
@@ -191,9 +189,6 @@ class IslandOverlayController(
     }
 }
 
-/**
- * Menangkap notifikasi pesan & panggilan untuk ditampilkan ke Dynamic Island Noktah.
- */
 class IslandNotificationService : NotificationListenerService() {
     private var overlayController: IslandOverlayController? = null
 
@@ -211,9 +206,7 @@ class IslandNotificationService : NotificationListenerService() {
         val category = sbn.notification.category
 
         if (category == Notification.CATEGORY_CALL && title.isNotBlank()) {
-            IslandStateHolder.emit(
-                NoktahIslandEvent.Call(caller = title, durationLabel = "Berdering")
-            )
+            IslandStateHolder.emit(NoktahIslandEvent.Call(caller = title, durationLabel = "Berdering"))
             overlayController?.show()
             return
         }
@@ -223,9 +216,7 @@ class IslandNotificationService : NotificationListenerService() {
                 NoktahIslandEvent.Message(
                     sender = title.ifBlank { "Notifikasi" },
                     text = text,
-                    onOpenApp = {
-                        runCatching { sbn.notification.contentIntent?.send() }
-                    }
+                    onOpenApp = { runCatching { sbn.notification.contentIntent?.send() } }
                 )
             )
             overlayController?.show()
@@ -243,9 +234,6 @@ class IslandNotificationService : NotificationListenerService() {
     }
 }
 
-/**
- * Menggambar pill di atas status bar & menyembunyikan otomatis saat aplikasi m-banking dibuka.
- */
 class IslandAccessibilityService : AccessibilityService() {
     private var overlayController: IslandOverlayController? = null
 
