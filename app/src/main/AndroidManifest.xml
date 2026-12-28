@@ -9,6 +9,8 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="Noktah"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
@@ -22,7 +24,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Ini yang memunculkan Noktah di daftar Akses Notifikasi -->
         <service
             android:name=".service.IslandNotificationService"
             android:exported="false"
@@ -33,7 +34,6 @@
             </intent-filter>
         </service>
 
-        <!-- Opsional: membuat pill duduk tepat di atas status bar & jeda m-banking -->
         <service
             android:name=".service.IslandAccessibilityService"
             android:exported="false"
