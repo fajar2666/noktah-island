@@ -13,6 +13,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
@@ -34,6 +36,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.noktah.island.service.IslandOverlayController
+import com.noktah.island.service.IslandStateHolder
 import com.noktah.island.ui.NoktahColors
 import com.noktah.island.ui.NoktahHomeScreen
 import com.noktah.island.ui.NoktahIslandEvent
@@ -113,11 +117,13 @@ object PermissionChecker {
 
 class MainActivity : ComponentActivity() {
     private lateinit var configStore: IslandConfigStore
+    private lateinit var previewOverlay: IslandOverlayController
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         configStore = IslandConfigStore(applicationContext)
+        previewOverlay = IslandOverlayController(applicationContext, useAccessibilityOverlay = false)
 
         setContent {
             val colorScheme = darkColorScheme(
@@ -130,7 +136,13 @@ class MainActivity : ComponentActivity() {
             )
 
             MaterialTheme(colorScheme = colorScheme) {
-                Surface(modifier = Modifier.fillMaxSize(), color = NoktahColors.PitchBlack) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding(),
+                    color = NoktahColors.PitchBlack
+                ) {
                     val scope = rememberCoroutineScope()
                     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -160,16 +172,38 @@ class MainActivity : ComponentActivity() {
                         hasPostNotification = postNotif,
                         hasAccessibilityEnabled = accessibility,
                         hasBatteryExemption = battery,
-                        onTestIsland = { _: NoktahIslandEvent -> },
+                        onTestIsland = { testEvent: NoktahIslandEvent ->
+                            IslandStateHolder.emit(testEvent)
+                            if (testEvent is NoktahIslandEvent.Idle) {
+                                previewOverlay.setVisible(false)
+                            } else {
+                                previewOverlay.show()
+                            }
+                        },
                         onConfigChanged = { x, y, w, h ->
+                            val updated = IslandStateHolder.config.value.copy(
+                                offsetX = x,
+                                offsetY = y,
+                                widthDp = w,
+                                heightDp = h
+                            )
+                            IslandStateHolder.updateConfig(updated)
+                            previewOverlay.updatePosition(updated)
                             scope.launch { configStore.saveCalibration(x, y, w, h) }
                         },
                         onToggleBankingPause = { enabled ->
+                            val updated = IslandStateHolder.config.value.copy(bankingPauseEnabled = enabled)
+                            IslandStateHolder.updateConfig(updated)
                             scope.launch { configStore.setBankingPause(enabled) }
                         }
                     )
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        previewOverlay.hide()
+        super.onDestroy()
     }
 }
